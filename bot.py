@@ -6,16 +6,16 @@ import requests
 import markovify
 from janome.tokenizer import Tokenizer
 
-MISSKEY_URL = "https://torikago-suki.net"
+MISSKEY_URL = "https://pokeski.fd-sns.com"
 TOKEN = os.environ["EEVEE_MISSKEY_TOKEN"]
-POST_INTERVAL_MINUTES = 45  # 約50分おきの投稿用（遅延対策）
+POST_INTERVAL_MINUTES = 45  # 約50分おきの投稿用（Actions遅延対策）
 
 HEADERS = {
     "Content-Type": "application/json",
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 }
 
-# イーブイの基本語彙（TLの言葉と混ざってイーブイらしさを生む種データ）
+# イーブイの基本語彙（自鯖TLの言葉と混ざってイーブイらしさを生む種データ）
 BASE_CORPUS = [
     "ブイ！今日もいい天気だブイ！",
     "もふもふのしっぽをなでてほしいブイ〜。",
@@ -63,14 +63,14 @@ def clean_text(text):
     text = re.sub(r"https?://\S+", "", text)
     text = re.sub(r"@[a-zA-Z0-9_.-]+(?:@[a-zA-Z0-9_.-]+)?", "", text)
     text = re.sub(r"#\S+", "", text)
-    text = re.sub(r":[a-zA-Z0-9_]+:", "", text)  # カスタム絵文字コードを除去
+    text = re.sub(r":[a-zA-Z0-9_]+:", "", text)
     return text.replace("\n", "。").strip()
 
 def fetch_tl_texts(my_id):
-    notes = misskey_post("notes/timeline", {"limit": 100})
+    # 自鯖のローカルタイムラインから直近100件の会話を学習
+    notes = misskey_post("notes/local-timeline", {"limit": 100})
     texts = []
     for n in notes:
-        # 自分自身の投稿、リノート、CW付きは学習から除外
         if n.get("userId") == my_id or n.get("renoteId") or n.get("cw"):
             continue
         cleaned = clean_text(n.get("text", ""))
@@ -123,7 +123,6 @@ def check_and_reply_mentions(my_id, tl_texts):
         if not note or note["id"] in replied_note_ids:
             continue
 
-        # 自分自身の通知は無視
         if note.get("userId") == my_id:
             continue
 
@@ -139,14 +138,13 @@ def check_and_reply_mentions(my_id, tl_texts):
                 "ブイブイ！大好物だブイ〜！"
             ])
         else:
-            # 通常の話しかけにはマルコフ連鎖でお返事
             reply_text = generate_eevee_sentence(tl_texts)
 
-        # 【最重要】返信も必ず visibility: "home" に指定
+        # パブリック投稿で返信
         misskey_post("notes/create", {
             "text": reply_text,
             "replyId": note["id"],
-            "visibility": "home"
+            "visibility": "public"
         })
         print(f"返信完了: {reply_text}")
 
@@ -158,10 +156,10 @@ if __name__ == "__main__":
 
     if should_post_now(my_id):
         post_text = generate_eevee_sentence(tl_texts)
-        # 【最重要】必ず visibility: "home" に指定
+        # パブリック投稿で新規投稿
         misskey_post("notes/create", {
             "text": post_text,
-            "visibility": "home"
+            "visibility": "public"
         })
         print(f"投稿完了: {post_text}")
 
