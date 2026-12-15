@@ -6,7 +6,7 @@ import requests
 import markovify
 from janome.tokenizer import Tokenizer
 
-MISSKEY_URL = "https://pokeski.fd-sns.com"
+MISSKEY_URL = "https://fd-sns.com"
 TOKEN = os.environ["EEVEE_MISSKEY_TOKEN"]
 POST_INTERVAL_MINUTES = 45  # 約50分おきの投稿用（Actions遅延対策）
 
@@ -14,6 +14,11 @@ HEADERS = {
     "Content-Type": "application/json",
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 }
+
+# 自動リアクションで使う絵文字リスト（自鯖のカスタム絵文字は ":絵文字名:" の形で追加できます）
+REACTION_EMOJIS = [
+    "❤️", "🧡", "💛", "✨", "🌟", "🐾", "🍎", "🍓", "🎵", "🎶", "💤", "🌸", "🍀", "👍"
+]
 
 # 学習から除外したいNGワード・NG記号リスト（必要に応じて自由に追加できます）
 NG_WORDS = [
@@ -88,6 +93,23 @@ def sync_follow_status(my_id):
         except Exception as e:
             print(f"フォロー解除失敗 ({uid}): {e}")
 
+def react_to_recent_notes(my_id, raw_notes):
+    """ローカルTLの最新投稿（直近15件）にランダムで絵文字リアクションをつける"""
+    for n in raw_notes[:15]:
+        # 自分の投稿、リノート、CW付き、すでにリアクション済みのノートはスキップ
+        if n.get("userId") == my_id or n.get("renoteId") or n.get("cw") or n.get("myReaction"):
+            continue
+
+        emoji = random.choice(REACTION_EMOJIS)
+        try:
+            misskey_post("notes/reactions/create", {
+                "noteId": n["id"],
+                "reaction": emoji
+            })
+            print(f"リアクション完了 ({n['id']}): {emoji}")
+        except Exception as e:
+            print(f"リアクション失敗 ({n['id']}): {e}")
+
 def should_post_now(my_id):
     notes = misskey_post("users/notes", {
         "userId": my_id,
@@ -110,24 +132,20 @@ def should_post_now(my_id):
 def clean_text(text):
     if not text:
         return ""
-    # URL、メンション、ハッシュタグ、カスタム絵文字コードを除去
     text = re.sub(r"https?://\S+", "", text)
     text = re.sub(r"@[a-zA-Z0-9_.-]+(?:@[a-zA-Z0-9_.-]+)?", "", text)
     text = re.sub(r"#\S+", "", text)
     text = re.sub(r":[a-zA-Z0-9_]+:", "", text)
 
-    # NG_WORDS（基本の記号類＋指定ワード）を除去
     for ng in NG_WORDS:
         text = text.replace(ng, "")
 
-    # 連続する句読点や空白を整理
     text = re.sub(r"[、。]{2,}", "。", text)
     return text.replace("\n", "。").strip()
 
-def fetch_tl_texts(my_id):
-    notes = misskey_post("notes/local-timeline", {"limit": 100})
+def extract_tl_texts(my_id, raw_notes):
     texts = []
-    for n in notes:
+    for n in raw_notes:
         if n.get("userId") == my_id or n.get("renoteId") or n.get("cw"):
             continue
         cleaned = clean_text(n.get("text", ""))
@@ -211,8 +229,14 @@ if __name__ == "__main__":
     # 1. 自動フォロバ＆リムーブ返し
     sync_follow_status(my_id)
 
-    # 2. ローカルTL学習と定期パブリック投稿
-    tl_texts = fetch_tl_texts(my_id)
+    # 2. ローカルTLの取得（学習とリアクションで共用してAPI通信回数を節約）
+    raw_notes = misskey_post("notes/local-timeline", {"limit": 100})
+
+    # 3. 最新投稿へのランダム絵文字リアクション
+    react_to_recent_notes(my_id, raw_notes)
+
+    # 4. ローカルTL学習と定期パブリック投稿
+    tl_texts = extract_tl_texts(my_id, raw_notes)
     if should_post_now(my_id):
         post_text = generate_eevee_sentence(tl_texts)
         misskey_post("notes/create", {
@@ -221,5 +245,5 @@ if __name__ == "__main__":
         })
         print(f"投稿完了: {post_text}")
 
-    # 3. リプライ・メンション応答
+    # 5. リプライ・メンション応答
     check_and_reply_mentions(my_id, tl_texts)
