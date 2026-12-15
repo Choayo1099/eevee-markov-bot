@@ -8,19 +8,17 @@ from janome.tokenizer import Tokenizer
 
 MISSKEY_URL = "https://pokeski.fd-sns.com"
 TOKEN = os.environ["EEVEE_MISSKEY_TOKEN"]
-POST_INTERVAL_MINUTES = 45  # 約50分おきの投稿用（Actions遅延対策）
+POST_INTERVAL_MINUTES = 45
 
 HEADERS = {
     "Content-Type": "application/json",
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 }
 
-# 自動リアクションで使う絵文字リスト（自鯖のカスタム絵文字は ":絵文字名:" の形で追加できます）
 REACTION_EMOJIS = [
     "❤️", "🧡", "💛", "✨", "🌟", "🐾", "🍎", "🍓", "🎵", "🎶", "💤", "🌸", "🍀", "👍"
 ]
 
-# 学習から除外したいNGワード・NG記号リスト（必要に応じて自由に追加できます）
 NG_WORDS = [
     "http", "www", "@", "#", "$", "%", "&", "*", "+", "-", "/", "=",
     "<", ">", "|", "\\", "^", "~", "_", "`", ";", ":", '"', "'",
@@ -31,7 +29,6 @@ NG_WORDS = [
     "▼", "▽", "◆", "◇", "★", "☆", "♪", "♫", "♬", "→", "←", "↑", "↓"
 ]
 
-# イーブイの基本語彙（自鯖TLの言葉と混ざってイーブイらしさを生む種データ）
 BASE_CORPUS = [
     "ブイ！今日もいい天気だブイ！",
     "もふもふのしっぽをなでてほしいブイ〜。",
@@ -65,9 +62,17 @@ def get_all_user_ids(endpoint, my_id, key_name):
         if not items:
             break
         for item in items:
-            user = item.get(key_name)
-            if user and user.get("id"):
-                user_ids.add(user["id"])
+            # サーバーのデータ形式の違い（ネスト構造 / 直接ユーザーオブジェクト）の両方に対応
+            if isinstance(item.get(key_name), dict):
+                uid = item[key_name].get("id")
+            elif item.get(f"{key_name}Id"):
+                uid = item.get(f"{key_name}Id")
+            else:
+                uid = item.get("id")
+
+            if uid and uid != my_id:
+                user_ids.add(uid)
+
         until_id = items[-1]["id"]
         if len(items) < 100:
             break
@@ -76,7 +81,9 @@ def get_all_user_ids(endpoint, my_id, key_name):
 def sync_follow_status(my_id):
     followers = get_all_user_ids("users/followers", my_id, "follower")
     following = get_all_user_ids("users/following", my_id, "followee")
+    print(f"現在のフォロワー数: {len(followers)}人 / フォロー中: {len(following)}人")
 
+    # 1. フォロワー一覧からの自動フォロバ
     to_follow = followers - following
     for uid in to_follow:
         try:
@@ -85,16 +92,17 @@ def sync_follow_status(my_id):
         except Exception as e:
             print(f"フォロバ失敗 ({uid}): {e}")
 
-    to_unfollow = following - followers
-    for uid in to_unfollow:
-        try:
-            misskey_post("following/delete", {"userId": uid})
-            print(f"フォロー解除完了: {uid}")
-        except Exception as e:
-            print(f"フォロー解除失敗 ({uid}): {e}")
+    # 2. フォローを外された相手の解除（フォロワー取得が正常にできている場合のみ実行）
+    if len(followers) > 0 or len(following) > 0:
+        to_unfollow = following - followers
+        for uid in to_unfollow:
+            try:
+                misskey_post("following/delete", {"userId": uid})
+                print(f"フォロー解除完了: {uid}")
+            except Exception as e:
+                print(f"フォロー解除失敗 ({uid}): {e}")
 
 def react_to_recent_notes(my_id, raw_notes):
-    """ローカルTLの最新投稿（直近15件）にランダムで絵文字リアクションをつける"""
     for n in raw_notes[:15]:
         if n.get("userId") == my_id or n.get("renoteId") or n.get("cw") or n.get("myReaction"):
             continue
@@ -228,7 +236,7 @@ if __name__ == "__main__":
     # 1. 自動フォロバ＆リムーブ返し
     sync_follow_status(my_id)
 
-    # 2. ローカルTLの取得（学習とリアクションで共用してAPI通信回数を節約）
+    # 2. ローカルTLの取得
     raw_notes = misskey_post("notes/local-timeline", {"limit": 100})
 
     # 3. 最新投稿へのランダム絵文字リアクション
