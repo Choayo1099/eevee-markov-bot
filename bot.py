@@ -6,7 +6,7 @@ import requests
 import markovify
 from janome.tokenizer import Tokenizer
 
-MISSKEY_URL = "https://fd-sns.com"
+MISSKEY_URL = "https://pokeski.fd-sns.com"
 TOKEN = os.environ["EEVEE_MISSKEY_TOKEN"]
 POST_INTERVAL_MINUTES = 45
 
