@@ -15,6 +15,17 @@ HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 }
 
+# 学習から除外したいNGワード・NG記号リスト（必要に応じて自由に追加できます）
+NG_WORDS = [
+    "http", "www", "@", "#", "$", "%", "&", "*", "+", "-", "/", "=",
+    "<", ">", "|", "\\", "^", "~", "_", "`", ";", ":", '"', "'",
+    "(", ")", "[", "]", "{", "}", "（", "）", "「", "」", "『", "』",
+    "【", "】", "〈", "〉", "《", "》", "〔", "〕", "［", "］", "｛", "｝",
+    "・", "※", "＊", "＋", "－", "／", "＝", "＜", "＞", "｜", "￥",
+    "＾", "～", "＿", "；", "：", "”", "’", "●", "○", "■", "□", "▲", "△",
+    "▼", "▽", "◆", "◇", "★", "☆", "♪", "♫", "♬", "→", "←", "↑", "↓"
+]
+
 # イーブイの基本語彙（自鯖TLの言葉と混ざってイーブイらしさを生む種データ）
 BASE_CORPUS = [
     "ブイ！今日もいい天気だブイ！",
@@ -38,6 +49,45 @@ def misskey_post(endpoint, payload):
         res.raise_for_status()
     return res.json() if res.text else {}
 
+def get_all_user_ids(endpoint, my_id, key_name):
+    user_ids = set()
+    until_id = None
+    while True:
+        payload = {"userId": my_id, "limit": 100}
+        if until_id:
+            payload["untilId"] = until_id
+        items = misskey_post(endpoint, payload)
+        if not items:
+            break
+        for item in items:
+            user = item.get(key_name)
+            if user and user.get("id"):
+                user_ids.add(user["id"])
+        until_id = items[-1]["id"]
+        if len(items) < 100:
+            break
+    return user_ids
+
+def sync_follow_status(my_id):
+    followers = get_all_user_ids("users/followers", my_id, "follower")
+    following = get_all_user_ids("users/following", my_id, "followee")
+
+    to_follow = followers - following
+    for uid in to_follow:
+        try:
+            misskey_post("following/create", {"userId": uid})
+            print(f"フォロバ完了: {uid}")
+        except Exception as e:
+            print(f"フォロバ失敗 ({uid}): {e}")
+
+    to_unfollow = following - followers
+    for uid in to_unfollow:
+        try:
+            misskey_post("following/delete", {"userId": uid})
+            print(f"フォロー解除完了: {uid}")
+        except Exception as e:
+            print(f"フォロー解除失敗 ({uid}): {e}")
+
 def should_post_now(my_id):
     notes = misskey_post("users/notes", {
         "userId": my_id,
@@ -60,14 +110,21 @@ def should_post_now(my_id):
 def clean_text(text):
     if not text:
         return ""
+    # URL、メンション、ハッシュタグ、カスタム絵文字コードを除去
     text = re.sub(r"https?://\S+", "", text)
     text = re.sub(r"@[a-zA-Z0-9_.-]+(?:@[a-zA-Z0-9_.-]+)?", "", text)
     text = re.sub(r"#\S+", "", text)
     text = re.sub(r":[a-zA-Z0-9_]+:", "", text)
+
+    # NG_WORDS（基本の記号類＋指定ワード）を除去
+    for ng in NG_WORDS:
+        text = text.replace(ng, "")
+
+    # 連続する句読点や空白を整理
+    text = re.sub(r"[、。]{2,}", "。", text)
     return text.replace("\n", "。").strip()
 
 def fetch_tl_texts(my_id):
-    # 自鯖のローカルタイムラインから直近100件の会話を学習
     notes = misskey_post("notes/local-timeline", {"limit": 100})
     texts = []
     for n in notes:
@@ -140,7 +197,6 @@ def check_and_reply_mentions(my_id, tl_texts):
         else:
             reply_text = generate_eevee_sentence(tl_texts)
 
-        # パブリック投稿で返信
         misskey_post("notes/create", {
             "text": reply_text,
             "replyId": note["id"],
@@ -152,15 +208,18 @@ if __name__ == "__main__":
     me = misskey_post("i", {})
     my_id = me["id"]
 
-    tl_texts = fetch_tl_texts(my_id)
+    # 1. 自動フォロバ＆リムーブ返し
+    sync_follow_status(my_id)
 
+    # 2. ローカルTL学習と定期パブリック投稿
+    tl_texts = fetch_tl_texts(my_id)
     if should_post_now(my_id):
         post_text = generate_eevee_sentence(tl_texts)
-        # パブリック投稿で新規投稿
         misskey_post("notes/create", {
             "text": post_text,
             "visibility": "public"
         })
         print(f"投稿完了: {post_text}")
 
+    # 3. リプライ・メンション応答
     check_and_reply_mentions(my_id, tl_texts)
