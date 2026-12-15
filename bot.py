@@ -6,7 +6,7 @@ import requests
 import markovify
 from janome.tokenizer import Tokenizer
 
-MISSKEY_URL = "https://pokeski.fd-sns.com"
+MISSKEY_URL = "https://fd-sns.com"
 TOKEN = os.environ["EEVEE_MISSKEY_TOKEN"]
 POST_INTERVAL_MINUTES = 45
 
@@ -47,7 +47,7 @@ def misskey_post(endpoint, payload):
     url = f"{MISSKEY_URL}/api/{endpoint}"
     res = requests.post(url, json=payload, headers=HEADERS, timeout=15)
     if not res.ok:
-        print(f"APIエラー発生 [{res.status_code}] {url}: {res.text}")
+        print(f"APIエラー [{res.status_code}] {url}: {res.text}")
         res.raise_for_status()
     return res.json() if res.text else {}
 
@@ -62,7 +62,6 @@ def get_all_user_ids(endpoint, my_id, key_name):
         if not items:
             break
         for item in items:
-            # サーバーのデータ形式の違い（ネスト構造 / 直接ユーザーオブジェクト）の両方に対応
             if isinstance(item.get(key_name), dict):
                 uid = item[key_name].get("id")
             elif item.get(f"{key_name}Id"):
@@ -83,7 +82,6 @@ def sync_follow_status(my_id):
     following = get_all_user_ids("users/following", my_id, "followee")
     print(f"現在のフォロワー数: {len(followers)}人 / フォロー中: {len(following)}人")
 
-    # 1. フォロワー一覧からの自動フォロバ
     to_follow = followers - following
     for uid in to_follow:
         try:
@@ -92,7 +90,6 @@ def sync_follow_status(my_id):
         except Exception as e:
             print(f"フォロバ失敗 ({uid}): {e}")
 
-    # 2. フォローを外された相手の解除（フォロワー取得が正常にできている場合のみ実行）
     if len(followers) > 0 or len(following) > 0:
         to_unfollow = following - followers
         for uid in to_unfollow:
