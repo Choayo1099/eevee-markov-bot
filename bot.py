@@ -6,7 +6,7 @@ import requests
 import markovify
 from janome.tokenizer import Tokenizer
 
-MISSKEY_URL = "https://fd-sns.com"
+MISSKEY_URL = "https://pokeski.fd-sns.com"
 TOKEN = os.environ["EEVEE_MISSKEY_TOKEN"]
 POST_INTERVAL_MINUTES = 45  # 約50分おきの投稿用（Actions遅延対策）
 
@@ -96,7 +96,6 @@ def sync_follow_status(my_id):
 def react_to_recent_notes(my_id, raw_notes):
     """ローカルTLの最新投稿（直近15件）にランダムで絵文字リアクションをつける"""
     for n in raw_notes[:15]:
-        # 自分の投稿、リノート、CW付き、すでにリアクション済みのノートはスキップ
         if n.get("userId") == my_id or n.get("renoteId") or n.get("cw") or n.get("myReaction"):
             continue
 
