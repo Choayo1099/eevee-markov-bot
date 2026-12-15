@@ -9,6 +9,7 @@ from janome.tokenizer import Tokenizer
 MISSKEY_URL = "https://pokeski.fd-sns.com"
 TOKEN = os.environ["EEVEE_MISSKEY_TOKEN"]
 POST_INTERVAL_MINUTES = 45
+REPLY_TIME_LIMIT_MINUTES = 25  # 25分以上前の古い通知には絶対に返信しない
 
 HEADERS = {
     "Content-Type": "application/json",
@@ -181,9 +182,10 @@ def generate_eevee_sentence(texts):
     return random.choice(BASE_CORPUS)
 
 def check_and_reply_mentions(my_id, tl_texts):
+    # 直近100件の自分の投稿から返信済みの相手ノートIDをすべて取得
     my_recent_notes = misskey_post("users/notes", {
         "userId": my_id,
-        "limit": 30,
+        "limit": 100,
         "includeReplies": True,
         "includeMyRenotes": False
     })
@@ -197,13 +199,29 @@ def check_and_reply_mentions(my_id, tl_texts):
     if not notifications:
         return
 
+    now = datetime.now(timezone.utc)
+
     for notif in notifications:
         note = notif.get("note")
-        if not note or note["id"] in replied_note_ids:
+        if not note:
             continue
 
+        note_id = note["id"]
+        # 1. すでに返信済みならスキップ
+        if note_id in replied_note_ids:
+            continue
+
+        # 2. 自分自身の投稿は無視
         if note.get("userId") == my_id:
             continue
+
+        # 3. 25分以上前の古い通知には返信しない（連投・過去遡り防止）
+        created_str = note.get("createdAt")
+        if created_str:
+            created_at = datetime.fromisoformat(created_str.replace("Z", "+00:00"))
+            age_minutes = (now - created_at).total_seconds() / 60
+            if age_minutes > REPLY_TIME_LIMIT_MINUTES:
+                continue
 
         user_text = note.get("text", "")
         if "なでなで" in user_text or "よしよし" in user_text:
@@ -221,10 +239,12 @@ def check_and_reply_mentions(my_id, tl_texts):
 
         misskey_post("notes/create", {
             "text": reply_text,
-            "replyId": note["id"],
+            "replyId": note_id,
             "visibility": "public"
         })
-        print(f"返信完了: {reply_text}")
+        # 同じ実行内で重複しないよう即座に既読リストへ登録
+        replied_note_ids.add(note_id)
+        print(f"返信完了 ({note_id}): {reply_text}")
 
 if __name__ == "__main__":
     me = misskey_post("i", {})
