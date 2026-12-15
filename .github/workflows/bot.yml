@@ -1,6 +1,9 @@
 name: Eevee Markov Bot
 
 on:
+  schedule:
+    # 毎時30分に自動実行（ロトムと時間をずらして負荷分散）
+    - cron: '30 * * * *'
   workflow_dispatch:
 
 jobs:
