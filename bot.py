@@ -9,7 +9,6 @@ from janome.tokenizer import Tokenizer
 MISSKEY_URL = "https://pokeski.fd-sns.com"
 TOKEN = os.environ["EEVEE_MISSKEY_TOKEN"]
 POST_INTERVAL_MINUTES = 45
-REPLY_TIME_LIMIT_MINUTES = 25
 
 HEADERS = {
     "Content-Type": "application/json",
@@ -198,22 +197,14 @@ def check_and_reply_mentions(my_id, tl_texts):
     if not notifications:
         return
 
-    now = datetime.now(timezone.utc)
-
     for notif in notifications:
         note = notif.get("note")
         if not note:
             continue
 
         note_id = note["id"]
-        if note_id in replied_note_ids or note.get("userId") == my_id:
+        if note_id in replied_note_ids or note.get("userId") == my_id or note.get("myReaction"):
             continue
-
-        created_str = note.get("createdAt")
-        if created_str:
-            created_at = datetime.fromisoformat(created_str.replace("Z", "+00:00"))
-            if (now - created_at).total_seconds() / 60 > REPLY_TIME_LIMIT_MINUTES:
-                continue
 
         user_text = note.get("text", "")
         if "なでなで" in user_text or "よしよし" in user_text:
@@ -234,6 +225,10 @@ def check_and_reply_mentions(my_id, tl_texts):
             "replyId": note_id,
             "visibility": "public"
         })
+        try:
+            misskey_post("notes/reactions/create", {"noteId": note_id, "reaction": "🐾"})
+        except Exception:
+            pass
         replied_note_ids.add(note_id)
         print(f"返信完了 ({note_id}): {reply_text}")
 
