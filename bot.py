@@ -8,7 +8,8 @@ from janome.tokenizer import Tokenizer
 
 MISSKEY_URL = "https://pokeski.fd-sns.com"
 TOKEN = os.environ["EEVEE_MISSKEY_TOKEN"]
-POST_INTERVAL_MINUTES = 45
+POST_INTERVAL_MINUTES = 40
+
 
 HEADERS = {
     "Content-Type": "application/json",
